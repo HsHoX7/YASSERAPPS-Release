@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "store": "YASSERAPPS",
+  "enabled": true,
+  "versionCode": 48,
+  "version": "12.0.8",
+  "apkUrl": "https://github.com/HsHoX7/YASSERAPPS-Release/releases/download/yasserapps-v12.0.8/YASSERAPPS.apk",
+  "sha256": "2e1bb0f63293d95a18f6879eceb300253f8f3f0cc603ed3ea02616e3c7f48152",
+  "signerSha256": "be68375e728239aeeb11fa39e80c3e667e6a363b5ce53c47437c094b673d7463",
+  "sizeBytes": 39538358,
+  "notes": "تحسين تحميل فهرس المتجر عند إعادة فتحه مع المحافظة على المحتوى المحلي."
+}
