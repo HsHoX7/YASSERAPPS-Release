@@ -1,0 +1,84 @@
+name: Initialize YASSERAPPS public distribution
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bootstrap-distribution.yml']
+permissions:
+  contents: write
+concurrency:
+  group: public-distribution
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.repository == 'HsHoX7/YASSERAPPS-Release' && github.event.head_commit.message == 'Initialize public distribution from verified release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: HsHoX7/YASSERAPPS-Android
+          ref: f9cb658b3f00956bf116e302b27f9ba4199d402a
+          path: upstream
+          persist-credentials: false
+      - name: Copy public data only
+        run: |
+          set -euo pipefail
+          mkdir -p catalog/generated catalog/api assets
+          for f in apps.json notices.json ratings-service.json live-index.json store-release.json; do
+            cp "upstream/catalog/$f" "catalog/$f"
+          done
+          for f in direct-index.json full-index.json index.json; do
+            cp "upstream/catalog/generated/$f" "catalog/generated/$f"
+          done
+          cp -a upstream/catalog/api/v1 catalog/api/
+          cp upstream/independent/app/src/main/res/drawable/yasser_logo.xml assets/yasser_logo.xml
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('catalog/store-release.json')
+          d=json.loads(p.read_text())
+          assert d['versionCode']==48 and d['version']=='12.0.8'
+          assert d['sha256']=='2e1bb0f63293d95a18f6879eceb300253f8f3f0cc603ed3ea02616e3c7f48152'
+          assert d['signerSha256']=='be68375e728239aeeb11fa39e80c3e667e6a363b5ce53c47437c094b673d7463'
+          d['apkUrl']='https://github.com/HsHoX7/YASSERAPPS-Release/releases/download/yasserapps-v12.0.8/YASSERAPPS.apk'
+          p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n')
+          p=Path('catalog/live-index.json')
+          p.write_text(p.read_text().replace('HsHoX7/YASSERAPPS-Android/main/catalog/','HsHoX7/YASSERAPPS-Release/main/catalog/'))
+          manifest=json.loads(Path('catalog/api/v1/index.json').read_text())
+          full=json.loads(Path('catalog/generated/full-index.json').read_text())
+          assert manifest['total']==len(full['apps'])
+          assert manifest['generatedAt']==full['generatedAt']
+          assert manifest['metadataOnly']
+          PY
+      - name: Publish exact previously signed APK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          APK="$RUNNER_TEMP/release/YASSERAPPS.apk"
+          curl --fail --location --retry 3 -o "$APK" 'https://github.com/HsHoX7/YASSERAPPS-Android/releases/download/yasserapps-v12.0.8/YASSERAPPS.apk'
+          echo "2e1bb0f63293d95a18f6879eceb300253f8f3f0cc603ed3ea02616e3c7f48152  $APK" | sha256sum -c -
+          unzip -t "$APK" >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;35.0.0'
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: be68375e728239aeeb11fa39e80c3e667e6a363b5ce53c47437c094b673d7463' "$RUNNER_TEMP/cert.txt"
+          if gh release view yasserapps-v12.0.8 >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/existing"
+            gh release download yasserapps-v12.0.8 --pattern YASSERAPPS.apk --dir "$RUNNER_TEMP/existing"
+            cmp "$APK" "$RUNNER_TEMP/existing/YASSERAPPS.apk"
+          else
+            gh release create yasserapps-v12.0.8 "$APK" --target "$GITHUB_SHA" --title 'YASSERAPPS V12.0.8' --notes 'Official signed distribution.'
+          fi
+      - name: Commit only approved distribution files
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- catalog/generated/direct-index.json catalog/generated/full-index.json catalog/generated/index.json catalog/api/v1 catalog/apps.json catalog/notices.json catalog/ratings-service.json catalog/live-index.json catalog/store-release.json assets/yasser_logo.xml
+          git diff --cached --name-only | python3 -c "import sys; assert all(p.startswith('catalog/') or p=='assets/yasser_logo.xml' for p in sys.stdin.read().splitlines())"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish public catalogue and signed update manifest'
+            git push origin HEAD:main
+          fi
