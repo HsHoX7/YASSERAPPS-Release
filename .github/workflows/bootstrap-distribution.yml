@@ -80,5 +80,6 @@ jobs:
           git diff --cached --name-only | python3 -c "import sys; assert all(p.startswith('catalog/') or p=='assets/yasser_logo.xml' for p in sys.stdin.read().splitlines())"
           if ! git diff --cached --quiet; then
             git commit -m 'Publish public catalogue and signed update manifest'
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
